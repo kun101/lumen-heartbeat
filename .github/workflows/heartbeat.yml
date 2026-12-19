@@ -1,0 +1,38 @@
+# Keeps the Lumen performance study's clock running: starts a "Tick" in the private lab repository
+# about every 15 minutes. Each run starts the next one, so it doesn't depend on GitHub's scheduler
+# (the schedule below only restarts the chain if it ever breaks). Stops when the lab switches its
+# Tick off at the end of the study.
+name: Heartbeat
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,37 * * * *'
+
+concurrency:
+  group: heartbeat
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+
+jobs:
+  beat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Tick the lab, wait, start the next heartbeat
+        env:
+          LAB_TOKEN: ${{ secrets.LAB_PAT }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          state=$(GH_TOKEN="$LAB_TOKEN" gh api repos/kun101/lumen-lab/actions/workflows/tick.yml --jq .state)
+          if [ "$state" != "active" ]; then
+            echo "The study is over (lab Tick is $state). Switching the heartbeat off."
+            gh workflow disable heartbeat.yml --repo "$GITHUB_REPOSITORY"
+            exit 0
+          fi
+          GH_TOKEN="$LAB_TOKEN" gh workflow run tick.yml --repo kun101/lumen-lab && echo "Tick started $(date -u +%H:%M)"
+          sleep 870
+          gh workflow run heartbeat.yml --repo "$GITHUB_REPOSITORY"
